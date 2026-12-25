@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RideGo Admin — Driver Verification</title>
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="admin.css?v=7">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="../" aria-label="Rider page">←</a>
+  <div><h1>RideGo Admin</h1><p>Driver verification</p></div>
+  <button id="logoutBtn" class="ghost" hidden>Logout</button>
+</header>
+
+<main class="wrap">
+  <section id="authBox" class="card auth">
+    <h2 id="authTitle">Admin login</h2>
+    <p id="authText">Enter admin password to review driver documents.</p>
+    <label>Password<input id="adminPassword" type="password" autocomplete="current-password" placeholder="Admin password"></label>
+    <button id="authBtn" class="primary">Login</button>
+    <p class="note">First time: create your admin password here. Keep it private. Set it immediately after opening this page.</p>
+  </section>
+
+  <section id="panel" hidden>
+    <div class="stats" id="stats"></div>
+    <nav class="tabs" id="tabs">
+      <button data-status="pending_review" class="selected">Pending review</button>
+      <button data-status="pending">Not submitted</button>
+      <button data-status="approved">Approved</button>
+      <button data-status="rejected">Rejected</button>
+      <button data-status="">All</button>
+    </nav>
+    <div class="rowHead"><h2 id="listTitle">Drivers</h2><button id="refreshBtn" class="ghost">Refresh</button></div>
+    <div id="drivers" class="drivers"></div>
+  </section>
+</main>
+
+<div id="viewer" class="viewer" hidden>
+  <button id="viewerClose" aria-label="Close">×</button>
+  <img id="viewerImg" alt="Driver document">
+  <p id="viewerCaption"></p>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="../config.js"></script>
+<script src="admin.js?v=7"></script>
+</body>
+</html>
