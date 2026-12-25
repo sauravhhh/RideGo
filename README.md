@@ -3,7 +3,7 @@
 Uber-style riding website with real backend, rider page and driver page.
 
 - Rider: https://sauravhhh.com/RideGo/
-- Driver: https://sauravhhh.com/RideGo/driver/
+- Driver: https://sauravhhh.com/RideGoDriver/ (separate website/repo)
 - Backend API: https://ridego-api.saurabhh.workers.dev/health
   (Cloudflare Worker `ridego-api` + D1 database `ridego`, code in `backend/`)
 
