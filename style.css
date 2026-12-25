@@ -8,8 +8,8 @@ button,input{font:inherit}button{cursor:pointer}
 .iconBtn,.avatar,.locate{width:44px;height:44px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 12px #0003;font-size:19px;display:grid;place-items:center}
 .avatar{background:#000;color:#fff;font-weight:700}
 .brand{font-size:25px;font-weight:800;letter-spacing:-.04em;background:#fff;padding:7px 16px;border-radius:999px;box-shadow:0 2px 12px #0002}
-.locate{position:absolute;right:16px;top:31%;z-index:4;font-size:22px}
-.etaPill{position:absolute;left:50%;top:24%;transform:translateX(-50%);z-index:4;background:#000;color:#fff;font-size:12px;font-weight:700;padding:7px 12px;border-radius:999px;box-shadow:0 4px 14px #0004;white-space:nowrap}
+.locate{position:absolute;right:16px;top:15%;z-index:4;font-size:22px}
+.etaPill{position:absolute;left:50%;top:18.5%;transform:translateX(-50%);z-index:4;background:#000;color:#fff;font-size:12px;font-weight:700;padding:7px 12px;border-radius:999px;box-shadow:0 4px 14px #0004;white-space:nowrap}
 .sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -8px 32px #0003;padding:8px 18px calc(16px + env(safe-area-inset-bottom));max-height:77dvh;overflow-y:auto;scrollbar-width:none}
 .sheet::-webkit-scrollbar{display:none}
 .grab{width:44px;height:5px;border-radius:99px;background:#ddd;margin:2px auto 12px}
@@ -37,7 +37,7 @@ h1{font-size:27px;letter-spacing:-.03em;margin:0}h2{font-size:17px;margin:0}
 .pay{flex:1;display:flex;align-items:center;gap:10px;border:0;background:#f6f6f6;border-radius:12px;padding:10px 12px;text-align:left}
 .pay span:nth-child(2){flex:1;display:grid}.pay small{color:#777}.payIcon{width:30px;height:30px;border-radius:50%;background:#e7f4e4;display:grid;place-items:center;font-weight:800}
 .promo{border:0;background:#f6f6f6;border-radius:12px;padding:0 15px;font-weight:700}
-.bookBtn{width:100%;border:0;background:#000;color:#fff;border-radius:12px;padding:16px;font-size:17px;font-weight:750;margin-top:13px;transition:.15s}
+.bookBtn{position:sticky;bottom:0;z-index:3;box-shadow:0 0 0 8px #fff;width:100%;border:0;background:#000;color:#fff;border-radius:12px;padding:16px;font-size:17px;font-weight:750;margin-top:13px;transition:.15s}
 .bookBtn:active{transform:scale(.985)}
 .note{color:#888;font-size:12px;text-align:center;margin:9px 4px 0;line-height:1.4}
 .finding{text-align:center;padding:14px 4px 8px}.finding p{color:#666}
