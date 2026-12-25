@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../vendor/leaflet.css">
-<link rel="stylesheet" href="../style.css?v=6">
+<link rel="stylesheet" href="../style.css?v=7">
 </head>
 <body>
 <div class="phone">
@@ -38,6 +38,18 @@
       <p class="note" id="earnings">Completed trips and earnings will show here.</p>
     </div>
 
+
+    <div class="chooseRow"><h2>Driver verification</h2><span id="verifyStatus">Not submitted</span></div>
+    <div class="driverForm verifyForm">
+      <p class="note verifyNote" id="verifyNote">Upload your photo, driving licence and vehicle document. You can go online only after admin approval.</p>
+      <label>Licence number<input id="dLicence" placeholder="AS0120260001234" autocomplete="off"></label>
+      <label>Your photo<input id="docPhoto" type="file" accept="image/*" capture="user"></label>
+      <label>Driving licence photo<input id="docLicence" type="file" accept="image/*" capture="environment"></label>
+      <label>Vehicle document / RC photo<input id="docVehicle" type="file" accept="image/*" capture="environment"></label>
+      <div class="docPreview" id="docPreview"></div>
+      <button class="bookBtn" id="verifyBtn">Submit for verification</button>
+    </div>
+
     <div class="chooseRow"><h2>Available rides</h2><span id="reqMeta">Go online to receive</span></div>
     <div id="requests" class="rides"></div>
 
@@ -55,6 +67,6 @@
 </div>
 <script src="../vendor/leaflet.js"></script>
 <script src="../config.js"></script>
-<script src="driver.js?v=6"></script>
+<script src="driver.js?v=7"></script>
 </body>
 </html>
