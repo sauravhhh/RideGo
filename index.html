@@ -8,50 +8,20 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="phone">
-  <!-- Map -->
-  <div class="map" aria-hidden="true">
-    <svg class="mapsvg" viewBox="0 0 412 915" preserveAspectRatio="xMidYMid slice">
-      <rect width="412" height="915" fill="#e8e6df"/>
-      <path d="M-20 120 C90 90 150 160 250 130 S390 90 440 120 L440 -20 L-20 -20Z" fill="#dfe8d8"/>
-      <path d="M-20 620 C80 580 160 660 260 620 S400 560 440 600 L440 935 L-20 935Z" fill="#e2ead9"/>
-      <path d="M300 -20 C320 180 270 320 330 470 S360 760 320 935 L440 935 L440 -20Z" fill="#d7e6ef" opacity=".65"/>
-      <g stroke="#ffffff" stroke-linecap="round" fill="none">
-        <path d="M-20 210 H440" stroke-width="26"/><path d="M-20 360 H440" stroke-width="18"/>
-        <path d="M-20 520 H440" stroke-width="24"/><path d="M-20 700 H440" stroke-width="16"/>
-        <path d="M70 -20 V935" stroke-width="20"/><path d="M180 -20 V935" stroke-width="14"/>
-        <path d="M285 -20 V935" stroke-width="22"/><path d="M-20 90 L440 430" stroke-width="12"/>
-        <path d="M-20 820 L440 470" stroke-width="12"/><path d="M120 -20 L360 935" stroke-width="10"/>
-      </g>
-      <g stroke="#f5d98b" stroke-linecap="round" fill="none">
-        <path d="M-20 210 H440" stroke-width="3" stroke-dasharray="14 12"/>
-        <path d="M285 -20 V935" stroke-width="3" stroke-dasharray="14 12"/>
-      </g>
-      <g fill="#cfd8c8"><rect x="92" y="238" width="62" height="92" rx="6"/><rect x="205" y="392" width="52" height="96" rx="6"/><rect x="18" y="552" width="38" height="118" rx="6"/><rect x="312" y="238" width="58" height="88" rx="6"/></g>
-      <g fill="#d8d2c4"><rect x="92" y="392" width="62" height="96" rx="6"/><rect x="205" y="238" width="52" height="92" rx="6"/><rect x="312" y="552" width="58" height="116" rx="6"/></g>
-      <path id="route" d="M96 430 C150 430 150 330 210 330 S300 300 322 238" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 12"/>
-      <circle cx="96" cy="430" r="10" fill="#000"/><circle cx="96" cy="430" r="4" fill="#fff"/>
-      <g transform="translate(322 238)"><path d="M0 18 C-14 2 -12 -16 0 -16 C12 -16 14 2 0 18Z" fill="#000"/><circle cy="-6" r="5" fill="#fff"/></g>
-      <g class="carDot"><circle r="13" fill="#fff"/><text y="5" text-anchor="middle" font-size="14">🚕</text><animateMotion dur="14s" repeatCount="indefinite" path="M-20 210 H440"/></g>
-      <g class="carDot"><circle r="13" fill="#fff"/><text y="5" text-anchor="middle" font-size="14">🚗</text><animateMotion dur="18s" repeatCount="indefinite" path="M285 935 V-20"/></g>
-      <g class="carDot"><circle r="13" fill="#fff"/><text y="5" text-anchor="middle" font-size="14">🛵</text><animateMotion dur="11s" repeatCount="indefinite" path="M440 520 H-20"/></g>
-    </svg>
-    <div class="mapLabel" style="left:16%;top:25%">Christian Basti</div>
-    <div class="mapLabel" style="left:58%;top:42%">GS Road</div>
-    <div class="mapLabel" style="left:12%;top:55%">Dispur</div>
-    <div class="mapLabel" style="left:66%;top:18%">Ganeshguri</div>
-  </div>
+  <div id="map" aria-label="Map"></div>
 
   <header class="topbar">
     <button class="iconBtn" aria-label="Menu">☰</button>
     <div class="brand">RideGo</div>
-    <button class="avatar" aria-label="Profile">S</button>
+    <a class="avatar" href="driver/" aria-label="Driver page" title="Driver page">D</a>
   </header>
   <button class="locate" aria-label="My location">◎</button>
-  <div class="etaPill" id="etaPill">4 min away</div>
+  <div class="etaPill" id="etaPill">Set pickup and drop</div>
 
   <main class="sheet" id="sheet">
     <div class="grab"></div>
@@ -63,23 +33,24 @@
       <div class="tripBox">
         <div class="rail"><span class="dot"></span><span class="line"></span><span class="square"></span></div>
         <div class="fields">
-          <label><span>Pickup</span><input id="pickup" value="Christian Basti, Guwahati" autocomplete="off"></label>
-          <label><span>Drop</span><input id="drop" value="Guwahati Railway Station" autocomplete="off" placeholder="Enter destination"></label>
+          <label><span>Pickup</span><input id="pickup" value="" placeholder="Pickup location" autocomplete="off"></label>
+          <label><span>Drop</span><input id="drop" value="" autocomplete="off" placeholder="Enter destination"></label>
         </div>
         <button class="swap" id="swapBtn" aria-label="Swap pickup and drop">⇅</button>
       </div>
+      <div class="suggest" id="suggest" hidden></div>
       <div class="chips">
         <button data-place="Guwahati Railway Station">⌂ Station</button>
         <button data-place="Lokpriya Gopinath Bordoloi Airport">✈ Airport</button>
         <button data-place="Paltan Bazar, Guwahati">▣ Paltan Bazar</button>
       </div>
-      <div class="chooseRow"><h2>Choose a ride</h2><span id="tripMeta">6.2 km · 18 min</span></div>
+      <div class="chooseRow"><h2>Choose a ride</h2><span id="tripMeta">Route will appear here</span></div>
       <div class="rides" id="rides" role="listbox" aria-label="Ride options"></div>
       <div class="payRow">
         <button class="pay" id="payBtn"><span class="payIcon">₹</span><span><b id="payName">Cash</b><small>Payment</small></span><span>›</span></button>
         <button class="promo" id="promoBtn">🏷 Promo</button>
       </div>
-      <button class="bookBtn" id="bookBtn">Book Mini · ₹149</button>
+      <button class="bookBtn" id="bookBtn">Book Mini</button>
       <p class="note" id="note">Fare includes taxes. Toll and parking extra if applicable.</p>
     </div>
 
@@ -94,21 +65,24 @@
     </div>
 
     <div id="driverView" hidden>
-      <div class="driverHead"><div><h1>Driver is on the way</h1><p id="driverEta">Arriving in 4 min · Meet at pickup point</p></div><div class="otp"><small>OTP</small><b>4826</b></div></div>
+      <div class="driverHead"><div><h1 id="driverTitle">Driver is on the way</h1><p id="driverEta">Arriving in 4 min · Meet at pickup point</p></div><div class="otp"><small>OTP</small><b id="otpVal">----</b></div></div>
       <div class="driverCard">
-        <div class="driverAvatar">R</div>
-        <div class="driverInfo"><b>Rahul Das</b><span>★ 4.92 · 2,340 trips</span><small id="driverCar">Mini · White Swift</small></div>
-        <div class="plate">AS 01<br><b>MX 4826</b></div>
+        <div class="driverAvatar" id="driverAvatar">R</div>
+        <div class="driverInfo"><b id="driverName">Driver</b><span id="driverMeta">★ -</span><small id="driverCar">Mini · White Swift</small></div>
+        <div class="plate" id="driverPlate">--</div>
       </div>
       <div class="driverActions">
         <button id="callBtn">☎ Call</button><button id="msgBtn">💬 Message</button><button id="shareBtn">↗ Share trip</button>
       </div>
       <button class="bookBtn" id="arriveBtn">I’m at pickup point</button>
+      <button class="ghostBtn" id="newRideBtn" hidden>Book another ride</button>
       <button class="ghostBtn danger" id="cancelRide">Cancel ride</button>
     </div>
   </main>
   <div class="toast" id="toast" role="status"></div>
 </div>
-<script src="script.js?v=2"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="script.js?v=3"></script>
 </body>
 </html>
