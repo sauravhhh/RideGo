@@ -39,3 +39,21 @@ Uber-style riding website with real backend, rider page and driver page.
   exact fare, taps "I have paid" (payment_status=paid_reported), driver confirms
   received in Recent payments (paid_confirmed). No payment gateway verification —
   confirmation is driver-reported.
+
+## Production hardening v2 (2026-12-25)
+- Bearer-token auth: driver token issued on first profile save, rider token issued per
+  booking; only SHA-256 hashes stored in D1. Ride read/cancel/pay and all driver
+  actions require the matching token. OTP is only ever returned to the rider.
+- Rate limits per IP (D1): booking 10/10min, driver save 30/10min, PATCH 300/10min,
+  GET 600/10min. OTP start locked after 5 wrong attempts.
+- Validation: coordinates, pickup != drop, min/max trip distance, payment Cash/UPI only,
+  plate/UPI format, claimed road distance sanity-checked against straight-line
+  (anti fare-gaming), one active ride per rider, driver cannot take a second trip.
+- CORS restricted to sauravhhh.com / sauravhhh.github.io / localhost; security headers;
+  public driver list has no UPI ID and only coarse location; generic 500 errors.
+- Frontend: XSS escaping, fetch timeout + GET retry, auth headers, double-tap guards,
+  offline/online notices, network-first service worker (cache = offline fallback).
+- Remaining limits: no phone/password login or KYC (token = device possession; clearing
+  site data loses driver identity), UPI confirmation still driver-reported (no gateway),
+  simulated demo driver still assigns after 10s if no real driver (labelled in UI),
+  free OSM/Nominatim/OSRM fair-use limits, no call/chat, no admin panel/refunds/insurance.
