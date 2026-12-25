@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let driverId=localStorage.getItem('ridego_driver')||'';
 let driverToken=localStorage.getItem('ridego_driver_token')||'';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let online=false, myPt=null, activeRide=null, pollTimer=null;
+let online=false, myPt=null, activeRide=null, pollTimer=null, verifyState='pending';
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2800);}
 async function api(path,opts={},retry=true){
   const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),12000);
@@ -52,11 +52,16 @@ async function saveProfile(goOnline){
   if(tok){driverToken=tok;localStorage.setItem('ridego_driver_token',tok);}
   localStorage.setItem('ridego_driver_profile',JSON.stringify(body));
   $('avatar').textContent=body.name[0].toUpperCase();
+  renderVerify(driver);
   return driver;
 }
 $('saveBtn').onclick=async()=>{try{await saveProfile(online);toast('Driver profile saved');loadEarnings();}catch(e){toast(e.message);}};
 $('onlineBtn').onclick=async()=>{
   try{
+    if(!online&&verifyState!=='approved'){
+      await saveProfile(false);
+      if(verifyState!=='approved'){toast('Verification not approved yet. Submit documents below.');return;}
+    }
     online=!online;
     await saveProfile(online);
     $('onlineBtn').textContent=online?'Go offline':'Go online';
@@ -174,3 +179,81 @@ loadEarnings();
 
 window.addEventListener('offline',()=>toast('You are offline'));
 window.addEventListener('online',()=>toast('Back online'));
+
+// ---- Driver verification ----
+const VERIFY_LABEL={pending:'Not submitted',pending_review:'Pending admin review',approved:'Approved ✓',rejected:'Rejected'};
+function renderVerify(driver,docs){
+  if(!driver)return;
+  verifyState=driver.verification_status||'pending';
+  $('verifyStatus').textContent=VERIFY_LABEL[verifyState]||verifyState;
+  $('verifyStatus').className='verifyPill '+verifyState;
+  if(driver.licence_number&&!$('dLicence').value)$('dLicence').value=driver.licence_number;
+  const notes={
+    pending:'Upload your photo, driving licence and vehicle document. You can go online only after admin approval.',
+    pending_review:'Documents submitted. Admin is reviewing. You can go online after approval.',
+    approved:'Verified. You can go online and accept rides.',
+    rejected:'Rejected: '+(driver.verification_note||'upload clear documents again.')
+  };
+  $('verifyNote').textContent=notes[verifyState]||notes.pending;
+  $('verifyBtn').textContent=verifyState==='approved'?'Re-submit documents':'Submit for verification';
+  if(docs&&docs.length){
+    $('docPreview').innerHTML=docs.map(d=>`<span class="docChip">${esc(d.doc_type)} ✓</span>`).join('');
+  }
+}
+async function loadVerify(){
+  if(!driverId||!driverToken)return;
+  try{
+    const {driver,documents}=await api('/api/drivers/'+driverId+'/documents');
+    renderVerify(driver,documents);
+  }catch{}
+}
+function compressImage(file){
+  return new Promise((resolve,reject)=>{
+    if(!file)return reject(new Error('missing file'));
+    const img=new Image();const url=URL.createObjectURL(file);
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      const max=900;const scale=Math.min(1,max/Math.max(img.width,img.height));
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      let q=0.82,dataUrl=c.toDataURL('image/jpeg',q);
+      while(dataUrl.length>380000&&q>0.45){q-=0.12;dataUrl=c.toDataURL('image/jpeg',q);}
+      resolve(dataUrl);
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('could not read image'));};
+    img.src=url;
+  });
+}
+[['docPhoto','photo'],['docLicence','licence'],['docVehicle','vehicle']].forEach(([inputId])=>{
+  $(inputId).addEventListener('change',()=>{
+    const f=$(inputId).files[0];if(!f)return;
+    const url=URL.createObjectURL(f);
+    let img=$(inputId+'Preview');
+    if(!img){img=document.createElement('img');img.id=inputId+'Preview';img.className='docThumb';$(inputId).after(img);}
+    img.src=url;
+  });
+});
+$('verifyBtn').onclick=async()=>{
+  if($('verifyBtn').disabled)return;
+  const licenceNumber=$('dLicence').value.trim();
+  if(licenceNumber.length<5){toast('Enter licence number');return;}
+  const files={photo:$('docPhoto').files[0],licence:$('docLicence').files[0],vehicle:$('docVehicle').files[0]};
+  if(!files.photo||!files.licence||!files.vehicle){toast('Select photo, licence and vehicle document');return;}
+  $('verifyBtn').disabled=true;$('verifyBtn').textContent='Uploading…';
+  try{
+    await saveProfile(false);
+    const documents=[];
+    for(const type of ['photo','licence','vehicle']){
+      documents.push({type,dataUrl:await compressImage(files[type])});
+    }
+    const {driver}=await api('/api/drivers/'+driverId+'/documents',{
+      method:'POST',body:JSON.stringify({licenceNumber,documents})});
+    online=false;$('onlineBtn').textContent='Go online';$('statusPill').textContent='Offline';
+    renderVerify(driver,[{doc_type:'photo'},{doc_type:'licence'},{doc_type:'vehicle'}]);
+    toast('Submitted. Waiting for admin approval.');
+  }catch(e){toast(e.message);}
+  $('verifyBtn').disabled=false;
+  $('verifyBtn').textContent=verifyState==='approved'?'Re-submit documents':'Submit for verification';
+};
+loadVerify();
