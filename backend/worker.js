@@ -1,8 +1,9 @@
-// RideGo backend v2 — Cloudflare Worker + D1, production-hardened.
+// RideGo backend v3 — Cloudflare Worker + D1, production-hardened + driver verification/admin.
 // Auth: bearer tokens issued by server, stored only as SHA-256 hashes.
 //  - Driver token issued on first profile save; required for driver actions.
 //  - Rider token issued per ride at booking; required to read/cancel/pay that ride.
-// Still no phone/password login, KYC or payment gateway — see README limits.
+// Driver verification: photo/licence/vehicle docs in D1, admin approve/reject.
+// Still no phone login or payment gateway — see README limits.
 const ALLOWED_ORIGINS = new Set([
   'https://sauravhhh.com',
   'https://sauravhhh.github.io',
@@ -82,6 +83,14 @@ async function ensureSchema(env) {
       otp TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS rate_limits (
       key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS driver_documents (
+      driver_id TEXT NOT NULL, doc_type TEXT NOT NULL, content_type TEXT NOT NULL,
+      data_base64 TEXT NOT NULL, size_bytes INTEGER NOT NULL, uploaded_at TEXT NOT NULL,
+      PRIMARY KEY(driver_id, doc_type))`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_auth (
+      id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_rides_status_type ON rides(status, ride_type)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_rides_driver ON rides(driver_id, status)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_rides_rider ON rides(rider_id, status)'),
@@ -93,6 +102,11 @@ async function ensureSchema(env) {
     "ALTER TABLE rides ADD COLUMN paid_at TEXT",
     "ALTER TABLE rides ADD COLUMN rider_token_hash TEXT",
     "ALTER TABLE rides ADD COLUMN otp_attempts INTEGER DEFAULT 0",
+    "ALTER TABLE drivers ADD COLUMN verification_status TEXT DEFAULT 'pending'",
+    "ALTER TABLE drivers ADD COLUMN verification_note TEXT DEFAULT ''",
+    "ALTER TABLE drivers ADD COLUMN licence_number TEXT DEFAULT ''",
+    "ALTER TABLE drivers ADD COLUMN verification_submitted_at TEXT",
+    "ALTER TABLE drivers ADD COLUMN verification_reviewed_at TEXT",
   ]) { try { await env.DB.prepare(sql).run(); } catch {} }
   const sims = [
     ['sim_moto', 'Bikash Roy', 'moto', 'Honda Activa', 'AS 01 AB 2145', 4.88, 1820],
@@ -107,6 +121,8 @@ async function ensureSchema(env) {
        VALUES (?,?,?,?,?,?,?,0,1,?)`
     ).bind(did, name, type, vehicle, plate, rating, trips, now()).run();
   }
+  await env.DB.prepare("UPDATE drivers SET verification_status='approved' WHERE simulated=1").run();
+  await env.DB.prepare("UPDATE drivers SET online=0 WHERE simulated=0 AND COALESCE(verification_status,'pending')!='approved'").run();
   schemaReady = true;
 }
 
@@ -127,9 +143,9 @@ async function rateLimit(env, request, bucket, limit, windowSec = 600) {
   return true;
 }
 
-async function readBody(request) {
+async function readBody(request, maxBytes = 16384) {
   const text = await request.text();
-  if (text.length > 16384) throw Object.assign(new Error('request too large'), { status: 413 });
+  if (text.length > maxBytes) throw Object.assign(new Error('request too large'), { status: 413 });
   if (!text) return {};
   try { return JSON.parse(text); }
   catch { throw Object.assign(new Error('invalid JSON'), { status: 400 }); }
@@ -143,16 +159,17 @@ function haversineKm(a, b, c, d) {
 }
 
 // Public driver view: no UPI, no token, coarse location only.
-function publicDriver(d, { forRider = false } = {}) {
+function publicDriver(d, { forRider = false, self = false } = {}) {
   if (!d) return null;
   const out = {
     id: d.id, name: d.name, vehicle_type: d.vehicle_type, vehicle: d.vehicle,
     plate: d.plate, rating: d.rating, trips: d.trips, online: d.online,
-    simulated: d.simulated,
+    simulated: d.simulated, verification_status: d.verification_status || 'pending',
     lat: d.lat != null ? Math.round(d.lat * 1000) / 1000 : null,
     lng: d.lng != null ? Math.round(d.lng * 1000) / 1000 : null,
   };
   if (forRider) out.upi_id = d.upi_id || '';
+  if (self) { out.upi_id = d.upi_id || ''; out.verification_note = d.verification_note || ''; out.licence_number = d.licence_number || ''; }
   return out;
 }
 async function rideView(env, ride, viewer) { // viewer: 'rider' | 'driver'
@@ -170,7 +187,7 @@ async function maybeSimulate(env, ride) {
   if (!ride || ride.status !== 'requested') return ride;
   if (Date.now() - Date.parse(ride.created_at) < 10000) return ride;
   const real = await env.DB.prepare(
-    'SELECT id FROM drivers WHERE simulated=0 AND online=1 AND vehicle_type=? LIMIT 1'
+    "SELECT id FROM drivers WHERE simulated=0 AND online=1 AND verification_status='approved' AND vehicle_type=? LIMIT 1"
   ).bind(ride.ride_type).first();
   if (real) return ride;
   const sim = await env.DB.prepare(
@@ -191,6 +208,13 @@ async function driverFromToken(env, hash) {
   return env.DB.prepare('SELECT * FROM drivers WHERE token_hash=? AND simulated=0').bind(hash).first();
 }
 
+async function adminFromToken(env, hash) {
+  if (!hash) return false;
+  const row = await env.DB.prepare('SELECT expires_at FROM admin_sessions WHERE token_hash=?').bind(hash).first();
+  return !!(row && row.expires_at > Date.now());
+}
+const DOC_TYPES = ['photo', 'licence', 'vehicle'];
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -201,14 +225,14 @@ export default {
       const hash = await bearerHash(request);
 
       if (path === '/' || path === '/health') {
-        return json(request, { ok: true, service: 'RideGo API', version: 2, time: now() });
+        return json(request, { ok: true, service: 'RideGo API', version: 3, time: now() });
       }
 
       // ---- Drivers ----
       if (path === '/api/drivers' && request.method === 'GET') {
         if (!(await rateLimit(env, request, 'get', 600))) return json(request, { error: 'too many requests' }, 429);
         const rows = await env.DB.prepare(
-          'SELECT * FROM drivers WHERE online=1 ORDER BY simulated, name LIMIT 100'
+          "SELECT * FROM drivers WHERE online=1 AND verification_status='approved' ORDER BY simulated, name LIMIT 100"
         ).all();
         return json(request, { drivers: rows.results.map((d) => publicDriver(d)) });
       }
@@ -238,6 +262,10 @@ export default {
           did = id('drv'); // server always assigns new driver IDs
           issuedToken = newToken();
         }
+        const vStatus = existing?.verification_status || 'pending';
+        if (b.online && vStatus !== 'approved') {
+          return json(request, { error: 'driver verification not approved yet. Upload photo, licence and vehicle documents and wait for admin approval.', verification_status: vStatus }, 403);
+        }
         const tokenHash = issuedToken ? await sha256(issuedToken) : existing.token_hash;
         await env.DB.prepare(
           `INSERT INTO drivers (id,name,vehicle_type,vehicle,plate,lat,lng,online,simulated,upi_id,token_hash,updated_at)
@@ -247,7 +275,7 @@ export default {
              online=excluded.online, upi_id=excluded.upi_id, token_hash=excluded.token_hash, updated_at=excluded.updated_at`
         ).bind(did, name, type, vehicle, plate, lat, lng, b.online ? 1 : 0, upiId, tokenHash, now()).run();
         const d = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(did).first();
-        const out = { driver: { ...publicDriver(d, { forRider: true }) } };
+        const out = { driver: { ...publicDriver(d, { self: true }) } };
         if (issuedToken) out.driverToken = issuedToken; // shown once, client stores it
         return json(request, out, 201);
       }
@@ -260,11 +288,151 @@ export default {
         const b = await readBody(request);
         const lat = num(b.lat), lng = num(b.lng);
         if ((lat != null && !validLat(lat)) || (lng != null && !validLng(lng))) return json(request, { error: 'invalid location' }, 400);
+        if (b.online && cur.verification_status !== 'approved') {
+          return json(request, { error: 'driver verification not approved yet', verification_status: cur.verification_status || 'pending' }, 403);
+        }
         await env.DB.prepare('UPDATE drivers SET online=?, lat=?, lng=?, updated_at=? WHERE id=?')
           .bind(b.online != null ? (b.online ? 1 : 0) : cur.online,
                 lat ?? cur.lat, lng ?? cur.lng, now(), drvMatch[1]).run();
         const d = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(drvMatch[1]).first();
-        return json(request, { driver: publicDriver(d, { forRider: true }) });
+        return json(request, { driver: publicDriver(d, { self: true }) });
+      }
+
+
+      // ---- Driver verification documents ----
+      const docMatch = path.match(/^\/api\/drivers\/([\w-]+)\/documents$/);
+      if (docMatch && request.method === 'POST') {
+        if (!(await rateLimit(env, request, 'doc-post', 20))) return json(request, { error: 'too many requests' }, 429);
+        const cur = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(docMatch[1]).first();
+        if (!cur) return json(request, { error: 'driver not found' }, 404);
+        if (cur.simulated || !hashEq(hash, cur.token_hash)) return json(request, { error: 'unauthorized' }, 401);
+        const b = await readBody(request, 1600000);
+        const licenceNumber = clean(b.licenceNumber, 30).toUpperCase();
+        if (licenceNumber.length < 5) return json(request, { error: 'licence number required' }, 400);
+        const docs = Array.isArray(b.documents) ? b.documents : [];
+        const seen = new Set();
+        for (const d of docs) {
+          const type = clean(d.type, 20);
+          const dataUrl = String(d.dataUrl || '');
+          const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+          if (!DOC_TYPES.includes(type) || seen.has(type) || !m) return json(request, { error: 'invalid document: ' + type }, 400);
+          if (m[2].length > 420000) return json(request, { error: 'document too large, use a smaller photo: ' + type }, 413);
+          seen.add(type);
+        }
+        if (seen.size !== DOC_TYPES.length) return json(request, { error: 'photo, licence and vehicle documents are all required' }, 400);
+        const stmts = docs.map((d) => {
+          const m = String(d.dataUrl).match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+          return env.DB.prepare(
+            `INSERT INTO driver_documents (driver_id,doc_type,content_type,data_base64,size_bytes,uploaded_at)
+             VALUES (?,?,?,?,?,?) ON CONFLICT(driver_id,doc_type) DO UPDATE SET
+             content_type=excluded.content_type, data_base64=excluded.data_base64,
+             size_bytes=excluded.size_bytes, uploaded_at=excluded.uploaded_at`
+          ).bind(cur.id, clean(d.type, 20), m[1], m[2], Math.floor(m[2].length * 3 / 4), now());
+        });
+        stmts.push(env.DB.prepare(
+          `UPDATE drivers SET verification_status='pending_review', verification_note='',
+             licence_number=?, verification_submitted_at=?, verification_reviewed_at=NULL,
+             online=0, updated_at=? WHERE id=?`
+        ).bind(licenceNumber, now(), now(), cur.id));
+        await env.DB.batch(stmts);
+        const d = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(cur.id).first();
+        return json(request, { driver: publicDriver(d, { self: true }), documents: DOC_TYPES });
+      }
+      if (docMatch && request.method === 'GET') {
+        const cur = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(docMatch[1]).first();
+        if (!cur) return json(request, { error: 'driver not found' }, 404);
+        if (cur.simulated || !hashEq(hash, cur.token_hash)) return json(request, { error: 'unauthorized' }, 401);
+        const rows = await env.DB.prepare(
+          'SELECT doc_type, content_type, size_bytes, uploaded_at FROM driver_documents WHERE driver_id=?'
+        ).bind(cur.id).all();
+        return json(request, { driver: publicDriver(cur, { self: true }), documents: rows.results });
+      }
+
+      // ---- Admin portal ----
+      if (path === '/api/admin/status' && request.method === 'GET') {
+        const row = await env.DB.prepare('SELECT id FROM admin_auth WHERE id=1').first();
+        return json(request, { configured: !!row });
+      }
+      if (path === '/api/admin/setup' && request.method === 'POST') {
+        if (!(await rateLimit(env, request, 'admin-setup', 10))) return json(request, { error: 'too many requests' }, 429);
+        const existingAdmin = await env.DB.prepare('SELECT id FROM admin_auth WHERE id=1').first();
+        if (existingAdmin) return json(request, { error: 'admin already configured, login instead' }, 409);
+        const b = await readBody(request);
+        const password = String(b.password || '');
+        if (password.length < 8) return json(request, { error: 'admin password must be at least 8 characters' }, 400);
+        const salt = newToken().slice(0, 32);
+        await env.DB.prepare('INSERT INTO admin_auth (id,password_hash,salt,created_at) VALUES (1,?,?,?)')
+          .bind(await sha256(salt + ':' + password), salt, now()).run();
+        const token = newToken();
+        await env.DB.prepare('INSERT INTO admin_sessions (token_hash,expires_at) VALUES (?,?)')
+          .bind(await sha256(token), Date.now() + 12 * 3600 * 1000).run();
+        return json(request, { adminToken: token }, 201);
+      }
+      if (path === '/api/admin/login' && request.method === 'POST') {
+        if (!(await rateLimit(env, request, 'admin-login', 20))) return json(request, { error: 'too many login attempts, wait a few minutes' }, 429);
+        const row = await env.DB.prepare('SELECT * FROM admin_auth WHERE id=1').first();
+        if (!row) return json(request, { error: 'admin not configured yet, create admin password first' }, 409);
+        const b = await readBody(request);
+        const candidate = await sha256(row.salt + ':' + String(b.password || ''));
+        if (!hashEq(candidate, row.password_hash)) return json(request, { error: 'wrong admin password' }, 401);
+        const token = newToken();
+        await env.DB.prepare('INSERT INTO admin_sessions (token_hash,expires_at) VALUES (?,?)')
+          .bind(await sha256(token), Date.now() + 12 * 3600 * 1000).run();
+        return json(request, { adminToken: token });
+      }
+      if (path.startsWith('/api/admin/')) {
+        if (!(await adminFromToken(env, hash))) return json(request, { error: 'admin login required' }, 401);
+        if (path === '/api/admin/drivers' && request.method === 'GET') {
+          const status = clean(url.searchParams.get('status'), 30);
+          let sql = `SELECT d.*, (SELECT GROUP_CONCAT(doc_type) FROM driver_documents WHERE driver_id=d.id) AS doc_types
+                     FROM drivers d WHERE d.simulated=0`;
+          const args = [];
+          if (['pending', 'pending_review', 'approved', 'rejected'].includes(status)) {
+            sql += ' AND d.verification_status=?'; args.push(status);
+          }
+          sql += ' ORDER BY CASE d.verification_status WHEN \'pending_review\' THEN 0 WHEN \'pending\' THEN 1 WHEN \'rejected\' THEN 2 ELSE 3 END, d.updated_at DESC LIMIT 200';
+          const rows = await env.DB.prepare(sql).bind(...args).all();
+          const drivers = rows.results.map((d) => ({
+            ...publicDriver(d, { self: true }),
+            verification_submitted_at: d.verification_submitted_at,
+            verification_reviewed_at: d.verification_reviewed_at,
+            documents: d.doc_types ? d.doc_types.split(',') : [],
+            updated_at: d.updated_at,
+          }));
+          const counts = await env.DB.prepare(
+            `SELECT verification_status, COUNT(*) AS n FROM drivers WHERE simulated=0 GROUP BY verification_status`
+          ).all();
+          return json(request, { drivers, counts: counts.results });
+        }
+        const adminDoc = path.match(/^\/api\/admin\/drivers\/([\w-]+)\/documents\/(photo|licence|vehicle)$/);
+        if (adminDoc && request.method === 'GET') {
+          const doc = await env.DB.prepare(
+            'SELECT * FROM driver_documents WHERE driver_id=? AND doc_type=?'
+          ).bind(adminDoc[1], adminDoc[2]).first();
+          if (!doc) return json(request, { error: 'document not found' }, 404);
+          return json(request, { type: doc.doc_type, dataUrl: `data:${doc.content_type};base64,${doc.data_base64}`, uploaded_at: doc.uploaded_at });
+        }
+        const adminVerify = path.match(/^\/api\/admin\/drivers\/([\w-]+)\/verification$/);
+        if (adminVerify && request.method === 'PATCH') {
+          const b = await readBody(request);
+          const status = clean(b.status, 20);
+          const note = clean(b.note, 300);
+          if (!['approved', 'rejected'].includes(status)) return json(request, { error: 'status must be approved or rejected' }, 400);
+          if (status === 'rejected' && note.length < 3) return json(request, { error: 'rejection reason required' }, 400);
+          const cur = await env.DB.prepare('SELECT * FROM drivers WHERE id=? AND simulated=0').bind(adminVerify[1]).first();
+          if (!cur) return json(request, { error: 'driver not found' }, 404);
+          if (status === 'approved') {
+            const docs = await env.DB.prepare('SELECT COUNT(*) AS n FROM driver_documents WHERE driver_id=?').bind(cur.id).first();
+            if (!docs || docs.n < 3) return json(request, { error: 'driver has not uploaded all 3 documents' }, 409);
+          }
+          await env.DB.prepare(
+            `UPDATE drivers SET verification_status=?, verification_note=?, verification_reviewed_at=?,
+               online=CASE WHEN ?='approved' THEN online ELSE 0 END, updated_at=? WHERE id=?`
+          ).bind(status, note, now(), status, now(), cur.id).run();
+          const d = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(cur.id).first();
+          return json(request, { driver: publicDriver(d, { self: true }) });
+        }
+        return json(request, { error: 'not found' }, 404);
       }
 
       // ---- Rides ----
@@ -392,6 +560,7 @@ export default {
         let driverId = ride.driver_id;
         if (next === 'assigned') {
           if (!driver) return json(request, { error: 'driver token required' }, 401);
+          if (driver.verification_status !== 'approved') return json(request, { error: 'driver verification not approved yet' }, 403);
           if (!driver.online) return json(request, { error: 'go online first' }, 409);
           if (driver.vehicle_type !== ride.ride_type) return json(request, { error: 'vehicle type mismatch' }, 400);
           const busy = await env.DB.prepare(
