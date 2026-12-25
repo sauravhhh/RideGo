@@ -1,0 +1,8 @@
+name = "ridego-api"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ridego"
+database_id = "2b536b90-56aa-4fb2-ae1e-2e1fb9343fdb"
