@@ -60,3 +60,21 @@ h1{font-size:27px;letter-spacing:-.03em;margin:0}h2{font-size:17px;margin:0}
 @media(min-width:700px){.phone{height:min(100dvh,932px);margin-top:calc((100dvh - min(100dvh,932px))/2);border-radius:28px}}
 @media(max-width:360px){h1{font-size:24px}.rideIcon{width:50px;flex-basis:50px}.sheet{padding-left:14px;padding-right:14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#map{position:absolute;inset:0;z-index:0}
+.leaflet-container{font:inherit}
+.topbar,.locate,.etaPill{z-index:800}
+.sheet{z-index:900}
+.toast{z-index:1000}
+a.avatar{text-decoration:none}
+a.iconBtn{text-decoration:none;color:#000}
+.suggest{display:grid;gap:2px;background:#f6f6f6;border-radius:12px;padding:6px;margin-top:10px;max-height:190px;overflow-y:auto}
+.suggest button{border:0;background:#fff;border-radius:9px;padding:10px;text-align:left;font-size:13px;font-weight:600}
+.driverForm{display:grid;gap:10px;margin-top:14px}
+.driverForm label,.otpInput{display:grid;gap:5px;font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.04em}
+.driverForm input,.driverForm select,.otpInput input{border:1px solid #e2e2e2;border-radius:12px;padding:13px;font-size:15px;font-weight:650;color:#000;background:#fff;text-transform:none;letter-spacing:0}
+.requestCard{background:#f7f7f7;border:2px solid #000;border-radius:16px;padding:14px;display:grid;gap:5px;margin-bottom:10px}
+.requestCard span{color:#666;font-size:13px}
+.requestRow{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.requestRow strong{font-size:20px}
+.requestRow button{border:0;background:#000;color:#fff;border-radius:10px;padding:12px 22px;font-weight:800}
+.otpInput{margin-top:12px}
