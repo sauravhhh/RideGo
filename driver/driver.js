@@ -29,11 +29,11 @@ $('locateBtn').onclick=locate;
 // Restore profile
 try{
   const p=JSON.parse(localStorage.getItem('ridego_driver_profile')||'{}');
-  if(p.name){$('dName').value=p.name;$('dType').value=p.vehicleType||'mini';$('dVehicle').value=p.vehicle||'';$('dPlate').value=p.plate||'';$('avatar').textContent=p.name[0];}
+  if(p.name){$('dName').value=p.name;$('dType').value=p.vehicleType||'mini';$('dVehicle').value=p.vehicle||'';$('dPlate').value=p.plate||'';$('dUpi').value=p.upiId||'';$('avatar').textContent=p.name[0];}
 }catch{}
 async function saveProfile(goOnline){
   const body={id:driverId||undefined,name:$('dName').value.trim(),vehicleType:$('dType').value,
-    vehicle:$('dVehicle').value.trim(),plate:$('dPlate').value.trim(),
+    vehicle:$('dVehicle').value.trim(),plate:$('dPlate').value.trim(),upiId:$('dUpi').value.trim(),
     lat:myPt?.lat,lng:myPt?.lng,online:goOnline};
   if(!body.name){toast('Enter driver name');return null;}
   const {driver}=await api('/api/drivers',{method:'POST',body:JSON.stringify(body)});
@@ -128,6 +128,16 @@ async function loadEarnings(){
     const {rides}=await api('/api/rides?status=completed&driverId='+driverId+'&role=driver');
     const total=rides.reduce((s,r)=>s+r.fare,0);
     $('earnings').textContent=`Completed trips: ${rides.length} · Earnings: ₹${total}`;
+    $('payments').innerHTML=rides.slice(0,5).map(r=>`<div class="requestCard">
+      <b>${r.pickup} → ${r.drop_loc}</b><span>${r.payment} · ${r.payment_status||'unpaid'}</span>
+      <div class="requestRow"><strong>₹${r.fare}</strong>
+      ${r.payment_status==='paid_confirmed'?'<span>Confirmed ✓</span>':`<button data-confirm="${r.id}">Confirm received</button>`}
+      </div></div>`).join('')||'<p class="note">No completed trips yet.</p>';
+    $('payments').querySelectorAll('[data-confirm]').forEach(b=>b.onclick=async()=>{
+      try{await api('/api/rides/'+b.dataset.confirm,{method:'PATCH',body:JSON.stringify({paymentStatus:'paid_confirmed',role:'driver'})});
+        toast('Payment confirmed');loadEarnings();}
+      catch(e){toast(e.message);}
+    });
   }catch{}
 }
 async function checkActive(){
@@ -141,7 +151,7 @@ async function checkActive(){
 }
 function startPolling(){
   clearInterval(pollTimer);
-  const tick=()=>{loadRequests();checkActive();};
+  const tick=()=>{loadRequests();checkActive();loadEarnings();};
   tick();pollTimer=setInterval(tick,3000);
 }
 loadEarnings();
