@@ -83,3 +83,12 @@ a.iconBtn{text-decoration:none;color:#000}
 .payLink{display:block;text-align:center;text-decoration:none}
 #payBox{margin-top:6px}
 .gpsBtn{background:#f6f6f6;margin-top:10px;text-align:left}
+.verifyNote{text-align:left;margin:0}
+.verifyPill{border-radius:999px;padding:5px 10px;background:#f1f1f1;font-size:12px!important}
+.verifyPill.approved{background:#e7f4e4;color:#276749!important}
+.verifyPill.pending_review{background:#fff4d6;color:#8a6d00!important}
+.verifyPill.rejected{background:#fde8e8;color:#c81e1e!important}
+.driverForm input[type=file]{padding:11px;font-size:13px}
+.docThumb{width:100%;max-height:180px;object-fit:cover;border-radius:12px;border:1px solid #e2e2e2}
+.docPreview{display:flex;gap:8px;flex-wrap:wrap}
+.docChip{background:#e7f4e4;color:#276749;border-radius:999px;padding:6px 11px;font-size:12px;font-weight:800;text-transform:capitalize}
