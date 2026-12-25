@@ -82,3 +82,4 @@ a.iconBtn{text-decoration:none;color:#000}
 .payMethod.selected{border-color:#000;background:#f6f6f6}
 .payLink{display:block;text-align:center;text-decoration:none}
 #payBox{margin-top:6px}
+.gpsBtn{background:#f6f6f6;margin-top:10px;text-align:left}
