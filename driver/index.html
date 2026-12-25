@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="../style.css?v=3">
+<link rel="stylesheet" href="../style.css?v=4">
 </head>
 <body>
 <div class="phone">
@@ -33,6 +33,7 @@
         </select></label>
       <label>Vehicle<input id="dVehicle" placeholder="White Swift"></label>
       <label>Plate number<input id="dPlate" placeholder="AS 01 MX 4826"></label>
+      <label>UPI ID for payment<input id="dUpi" placeholder="yourname@okhdfcbank" autocomplete="off"></label>
       <button class="bookBtn" id="saveBtn">Save driver profile</button>
       <p class="note" id="earnings">Completed trips and earnings will show here.</p>
     </div>
@@ -40,6 +41,8 @@
     <div class="chooseRow"><h2>Available rides</h2><span id="reqMeta">Go online to receive</span></div>
     <div id="requests" class="rides"></div>
 
+    <div class="chooseRow"><h2>Recent payments</h2><span>Confirm received</span></div>
+    <div id="payments" class="rides"></div>
     <div id="activeBox" hidden>
       <div class="chooseRow"><h2>Active trip</h2><span id="activeStatus"></span></div>
       <div class="driverCard"><div class="driverInfo" id="activeInfo"></div><div class="plate" id="activeFare"></div></div>
@@ -52,6 +55,6 @@
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../config.js"></script>
-<script src="driver.js?v=1"></script>
+<script src="driver.js?v=2"></script>
 </body>
 </html>
