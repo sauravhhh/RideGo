@@ -1,5 +1,5 @@
-const C='ridego-v7';
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','style.css','script.js','config.js','icon.svg','manifest.json','driver/','driver/index.html','driver/driver.js','admin/','admin/index.html','admin/admin.js','admin/admin.css','vendor/leaflet.css','vendor/leaflet.js'])));});
+const C='ridego-v8';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','style.css','script.js','config.js','icon.svg','manifest.json','admin/','admin/index.html','admin/admin.js','admin/admin.css','vendor/leaflet.css','vendor/leaflet.js'])));});
 self.addEventListener('activate',e=>e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x))))])));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
