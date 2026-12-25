@@ -1,13 +1,22 @@
 const API=window.RIDEGO_API;
 const $=id=>document.getElementById(id);
 let driverId=localStorage.getItem('ridego_driver')||'';
+let driverToken=localStorage.getItem('ridego_driver_token')||'';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let online=false, myPt=null, activeRide=null, pollTimer=null;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2800);}
-async function api(path,opts={}){
-  const r=await fetch(API+path,{headers:{'Content-Type':'application/json'},...opts});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(j.error||('API '+r.status));
-  return j;
+async function api(path,opts={},retry=true){
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),12000);
+  try{
+    const headers={'Content-Type':'application/json',...(driverToken?{Authorization:'Bearer '+driverToken}:{})};
+    const r=await fetch(API+path,{...opts,headers,signal:ctrl.signal});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||('API '+r.status));
+    return j;
+  }catch(e){
+    if(retry&&(!opts.method||opts.method==='GET')&&e.name!=='AbortError') return api(path,opts,false);
+    throw new Error(e.name==='AbortError'?'Network timeout, try again':e.message);
+  }finally{clearTimeout(timer);}
 }
 // Real map
 const map=L.map('map',{zoomControl:false}).setView([26.1445,91.7362],13);
@@ -35,9 +44,12 @@ async function saveProfile(goOnline){
   const body={id:driverId||undefined,name:$('dName').value.trim(),vehicleType:$('dType').value,
     vehicle:$('dVehicle').value.trim(),plate:$('dPlate').value.trim(),upiId:$('dUpi').value.trim(),
     lat:myPt?.lat,lng:myPt?.lng,online:goOnline};
-  if(!body.name){toast('Enter driver name');return null;}
-  const {driver}=await api('/api/drivers',{method:'POST',body:JSON.stringify(body)});
+  if(body.name.length<2){toast('Enter driver name');return null;}
+  if(goOnline&&(!body.vehicle||!body.plate)){toast('Vehicle and plate required to go online');throw new Error('vehicle and plate required');}
+  if(body.upiId&&!/^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(body.upiId)){toast('Invalid UPI ID');throw new Error('invalid UPI ID');}
+  const {driver,driverToken:tok}=await api('/api/drivers',{method:'POST',body:JSON.stringify(body)});
   driverId=driver.id;localStorage.setItem('ridego_driver',driverId);
+  if(tok){driverToken=tok;localStorage.setItem('ridego_driver_token',tok);}
   localStorage.setItem('ridego_driver_profile',JSON.stringify(body));
   $('avatar').textContent=body.name[0].toUpperCase();
   return driver;
@@ -59,7 +71,7 @@ async function loadRequests(){
     const {rides}=await api(`/api/rides?status=requested&vehicleType=${$('dType').value}&role=driver`);
     $('reqMeta').textContent=rides.length?rides.length+' ride(s) available':'No rides right now';
     $('requests').innerHTML=rides.map(r=>`<div class="requestCard">
-      <b>${r.pickup} → ${r.drop_loc}</b>
+      <b>${esc(r.pickup)} → ${esc(r.drop_loc)}</b>
       <span>${r.distance_km} km · ${r.duration_min||'-'} min · ${r.payment}</span>
       <div class="requestRow"><strong>₹${r.fare}</strong><button data-accept="${r.id}">Accept</button></div></div>`).join('');
     $('requests').querySelectorAll('[data-accept]').forEach(b=>b.onclick=()=>acceptRide(b.dataset.accept));
@@ -90,7 +102,7 @@ function renderActive(ride){
   $('requests').innerHTML='';
   if(!ride)return;
   $('activeStatus').textContent=ride.status;
-  $('activeInfo').innerHTML=`<b>${ride.pickup} → ${ride.drop_loc}</b><span>${ride.distance_km} km · ${ride.payment}</span>`;
+  $('activeInfo').innerHTML=`<b>${esc(ride.pickup)} → ${esc(ride.drop_loc)}</b><span>${ride.distance_km} km · ${ride.payment}</span>`;
   $('activeFare').innerHTML=`<b>₹${ride.fare}</b>`;
   const next={assigned:'I have arrived',arrived:'Start trip with OTP',started:'Complete trip'};
   $('nextBtn').textContent=next[ride.status]||ride.status;
@@ -100,21 +112,25 @@ function renderActive(ride){
   showRoute(ride);
 }
 async function acceptRide(rideId){
+  document.querySelectorAll('[data-accept]').forEach(b=>b.disabled=true);
   try{
     const {ride}=await api('/api/rides/'+rideId,{method:'PATCH',body:JSON.stringify({status:'assigned',driverId,role:'driver'})});
     renderActive(ride);toast('Ride accepted');
   }catch(e){toast(e.message);loadRequests();}
 }
 $('nextBtn').onclick=async()=>{
-  if(!activeRide)return;
+  if(!activeRide||$('nextBtn').disabled)return;
+  $('nextBtn').disabled=true;
   const next={assigned:'arrived',arrived:'started',started:'completed'}[activeRide.status];
-  if(!next)return;
+  if(!next){$('nextBtn').disabled=false;return;}
+  if(next==='started'&&!/^\d{4}$/.test($('otpIn').value.trim())){toast('Enter 4 digit rider OTP');$('nextBtn').disabled=false;return;}
   try{
     const {ride}=await api('/api/rides/'+activeRide.id,{method:'PATCH',
       body:JSON.stringify({status:next,otp:$('otpIn').value.trim(),role:'driver'})});
     if(ride.status==='completed'){toast('Trip completed · ₹'+ride.fare);renderActive(null);loadEarnings();loadRequests();}
     else renderActive(ride);
   }catch(e){toast(e.message);}
+  $('nextBtn').disabled=false;
 };
 $('cancelBtn').onclick=async()=>{
   if(!activeRide)return;
@@ -129,7 +145,7 @@ async function loadEarnings(){
     const total=rides.reduce((s,r)=>s+r.fare,0);
     $('earnings').textContent=`Completed trips: ${rides.length} · Earnings: ₹${total}`;
     $('payments').innerHTML=rides.slice(0,5).map(r=>`<div class="requestCard">
-      <b>${r.pickup} → ${r.drop_loc}</b><span>${r.payment} · ${r.payment_status||'unpaid'}</span>
+      <b>${esc(r.pickup)} → ${esc(r.drop_loc)}</b><span>${r.payment} · ${r.payment_status||'unpaid'}</span>
       <div class="requestRow"><strong>₹${r.fare}</strong>
       ${r.payment_status==='paid_confirmed'?'<span>Confirmed ✓</span>':`<button data-confirm="${r.id}">Confirm received</button>`}
       </div></div>`).join('')||'<p class="note">No completed trips yet.</p>';
@@ -155,3 +171,6 @@ function startPolling(){
   tick();pollTimer=setInterval(tick,3000);
 }
 loadEarnings();
+
+window.addEventListener('offline',()=>toast('You are offline'));
+window.addEventListener('online',()=>toast('Back online'));
