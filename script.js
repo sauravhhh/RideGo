@@ -75,7 +75,7 @@ function renderRides(){
     return `<button class="ride ${key===selected?'selected':''}" data-id="${key}" role="option" aria-selected="${key===selected}">
       <span class="rideIcon">${r.icon}</span>
       <span class="rideInfo"><b>${r.name}</b><small>${r.desc}</small></span>
-      <span class="rideFare"><b>${fare?'₹'+fare:'—'}</b><small>${routeInfo?routeInfo.durationMin+' min':''}</small></span></button>`;
+      <span class="rideFare"><b>${fare?'₹'+fare:'—'}</b><small>${routeInfo?routeInfo.distanceKm+' km × ₹'+r.perKm+' + ₹'+r.base:''}</small></span></button>`;
   }).join('');
   $('rides').querySelectorAll('.ride').forEach(el=>el.onclick=()=>{selected=el.dataset.id;renderRides();});
   const f=fareFor(selected);
@@ -117,6 +117,7 @@ function locateMe(setPickup=true){
   },()=>toast('Location permission denied'),{enableHighAccuracy:true,timeout:10000});
 }
 document.querySelector('.locate').onclick=()=>locateMe(true);
+$('gpsBtn').onclick=()=>locateMe(true);
 $('swapBtn').onclick=()=>{
   const a=$('pickup').value;$('pickup').value=$('drop').value;$('drop').value=a;
   [pickupPt,dropPt]=[dropPt,pickupPt];
