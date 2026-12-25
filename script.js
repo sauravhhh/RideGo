@@ -52,7 +52,16 @@ async function updateRoute(){
     $('tripMeta').textContent=`${routeInfo.distanceKm} km · ${routeInfo.durationMin} min`;
     $('etaPill').textContent=`${routeInfo.distanceKm} km · ${routeInfo.durationMin} min`;
   }catch{
-    routeInfo=null;$('tripMeta').textContent='Route not found';toast('Route not found, try another place');
+    // Fallback: straight-line estimate so booking still works if route service is down
+    const R=6371,rad=x=>x*Math.PI/180;
+    const h=Math.sin(rad(dropPt.lat-pickupPt.lat)/2)**2+Math.cos(rad(pickupPt.lat))*Math.cos(rad(dropPt.lat))*Math.sin(rad(dropPt.lng-pickupPt.lng)/2)**2;
+    const km=Math.max(1,Math.round(2*R*Math.asin(Math.sqrt(h))*1.3*10)/10);
+    routeInfo={distanceKm:km,durationMin:Math.round(km*3)};
+    if(routeLine)routeLine.remove();
+    routeLine=L.polyline([[pickupPt.lat,pickupPt.lng],[dropPt.lat,dropPt.lng]],{color:'#000',weight:4,dashArray:'6 8'}).addTo(map);
+    map.fitBounds(routeLine.getBounds(),{padding:[40,40]});
+    $('tripMeta').textContent=`${km} km · ~${routeInfo.durationMin} min (approx)`;
+    $('etaPill').textContent=`${km} km approx`;
   }
   renderRides();
 }
