@@ -11,6 +11,8 @@ let pickupPt=null, dropPt=null, routeInfo=null, currentRide=null, pollTimer=null
 const $=id=>document.getElementById(id);
 const riderId = localStorage.getItem('ridego_rider') || (()=>{const v='rider_'+Math.random().toString(36).slice(2,12);localStorage.setItem('ridego_rider',v);return v;})();
 
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let riderToken=localStorage.getItem('ridego_rider_token')||'';
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2800);}
 
 // ---------- Real map: Leaflet + OpenStreetMap ----------
@@ -89,7 +91,7 @@ async function searchPlaces(q){
     const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=in&q=${encodeURIComponent(q)}`;
     const rows=await (await fetch(u)).json();
     if(!rows.length){box.innerHTML='<button disabled>No place found</button>';box.hidden=false;return;}
-    box.innerHTML=rows.map((r,i)=>`<button data-i="${i}">📍 ${r.display_name}</button>`).join('');
+    box.innerHTML=rows.map((r,i)=>`<button data-i="${i}">📍 ${esc(r.display_name)}</button>`).join('');
     box.hidden=false;
     box.querySelectorAll('button').forEach(b=>b.onclick=()=>{
       const r=rows[Number(b.dataset.i)];
@@ -135,24 +137,36 @@ $('promoBtn').onclick=()=>toast('No promo applied');
 
 // ---------- Real backend booking ----------
 function show(view){['bookView','findingView','driverView'].forEach(v=>$(v).hidden=v!==view);$('sheet').scrollTop=0;}
-async function api(path,opts={}){
-  const r=await fetch(API+path,{headers:{'Content-Type':'application/json'},...opts});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(j.error||('API '+r.status));
-  return j;
+async function api(path,opts={},retry=true){
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),12000);
+  try{
+    const headers={'Content-Type':'application/json',...(riderToken?{Authorization:'Bearer '+riderToken}:{})};
+    const r=await fetch(API+path,{...opts,headers,signal:ctrl.signal});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||('API '+r.status));
+    return j;
+  }catch(e){
+    if(retry&&(!opts.method||opts.method==='GET')&&e.name!=='AbortError') return api(path,opts,false);
+    throw new Error(e.name==='AbortError'?'Network timeout, try again':e.message);
+  }finally{clearTimeout(timer);}
 }
 $('bookBtn').onclick=async()=>{
   if(!pickupPt||!dropPt){toast('Search and select pickup and drop first');return;}
+  if($('pickup').value.trim().length<3||$('drop').value.trim().length<3){toast('Enter pickup and drop');return;}
+  if($('pickup').value.trim().toLowerCase()===$('drop').value.trim().toLowerCase()){toast('Pickup and drop cannot be same');return;}
   if(!routeInfo){toast('Wait for route');return;}
+  if(routeInfo.distanceKm<0.3){toast('Pickup and drop are too close');return;}
+  if(!navigator.onLine){toast('You are offline');return;}
   $('bookBtn').disabled=true;$('bookBtn').textContent='Booking…';
   show('findingView');
   $('findingText').textContent=`${RATES[selected].name} · ₹${fareFor(selected)} · ${payment} · sending to drivers`;
   try{
-    const {ride}=await api('/api/rides',{method:'POST',body:JSON.stringify({
+    const {ride,riderToken:tok}=await api('/api/rides',{method:'POST',body:JSON.stringify({
       riderId,pickup:$('pickup').value,drop:$('drop').value,
       pickupLat:pickupPt.lat,pickupLng:pickupPt.lng,dropLat:dropPt.lat,dropLng:dropPt.lng,
       rideType:selected,distanceKm:routeInfo.distanceKm,durationMin:routeInfo.durationMin,payment})});
     currentRide=ride; localStorage.setItem('ridego_ride',ride.id);
+    if(tok){riderToken=tok;localStorage.setItem('ridego_rider_token',tok);}
     pollRide();
   }catch(e){show('bookView');toast('Booking failed: '+e.message);}
   $('bookBtn').disabled=false;renderRides();
@@ -166,9 +180,9 @@ function renderRide(ride){
   $('otpVal').textContent=ride.otp||'----';
   $('driverName').textContent=d.name||'Driver';
   $('driverAvatar').textContent=(d.name||'D')[0];
-  $('driverMeta').textContent=`★ ${d.rating??'-'} · ${Number(d.trips||0).toLocaleString('en-IN')} trips`;
+  $('driverMeta').textContent=`★ ${d.rating??'-'} · ${Number(d.trips||0).toLocaleString('en-IN')} trips${d.simulated?' · Demo driver':''}`;
   $('driverCar').textContent=`${RATES[ride.ride_type]?.name||ride.ride_type} · ${d.vehicle||''} · ₹${ride.fare}`;
-  $('driverPlate').innerHTML=`<b>${d.plate||'--'}</b>`;
+  $('driverPlate').innerHTML=`<b>${esc(d.plate||'--')}</b>`;
   const titles={assigned:'Driver is on the way',arrived:'Driver has arrived',started:'Trip started',completed:'Trip completed'};
   $('driverTitle').textContent=titles[ride.status]||ride.status;
   $('driverEta').textContent=ride.status==='completed'?`Fare ₹${ride.fare} · ${ride.payment}`:'Meet at pickup point · Share OTP to start';
@@ -206,7 +220,7 @@ async function pollRide(){
   const tick=async()=>{
     if(!currentRide) return;
     try{const {ride}=await api('/api/rides/'+currentRide.id);renderRide(ride);}
-    catch(e){toast('Status check failed');}
+    catch(e){if(!pollRide._warned){toast('Status check failed, retrying…');pollRide._warned=true;}}
   };
   await tick(); pollTimer=setInterval(tick,3000);
 }
@@ -218,17 +232,21 @@ async function cancelCurrent(){
 $('cancelFind').onclick=cancelCurrent;
 $('cancelRide').onclick=cancelCurrent;
 $('arriveBtn').onclick=()=>toast('Driver notified you are at pickup');
-$('newRideBtn').onclick=()=>{currentRide=null;localStorage.removeItem('ridego_ride');show('bookView');};
+$('newRideBtn').onclick=()=>{currentRide=null;riderToken='';localStorage.removeItem('ridego_ride');localStorage.removeItem('ridego_rider_token');show('bookView');};
 $('callBtn').onclick=()=>toast('Call is not connected in demo');
 $('msgBtn').onclick=()=>toast('Message is not connected in demo');
 $('shareBtn').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Trip link copied');}catch{toast(location.href);}};
 
 $('paidBtn').onclick=async()=>{
   if(!currentRide)return;
+  $('paidBtn').disabled=true;$('paidBtn').textContent='Sending…';
   try{const {ride}=await api('/api/rides/'+currentRide.id,{method:'PATCH',body:JSON.stringify({paymentStatus:'paid_reported'})});
     renderRide(ride);toast('Payment reported to driver');}
   catch(e){toast(e.message);}
+  $('paidBtn').disabled=false;$('paidBtn').textContent='I have paid';
 };
+window.addEventListener('offline',()=>toast('You are offline'));
+window.addEventListener('online',()=>toast('Back online'));
 // Restore active ride + default Guwahati pickup/drop so route shows immediately
 (async()=>{
   await setPoint('pickup',{lat:26.1445,lng:91.7362},false,'Christian Basti, Guwahati');
