@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="phone">
@@ -46,8 +46,9 @@
       </div>
       <div class="chooseRow"><h2>Choose a ride</h2><span id="tripMeta">Route will appear here</span></div>
       <div class="rides" id="rides" role="listbox" aria-label="Ride options"></div>
-      <div class="payRow">
-        <button class="pay" id="payBtn"><span class="payIcon">₹</span><span><b id="payName">Cash</b><small>Payment</small></span><span>›</span></button>
+      <div class="payRow" role="group" aria-label="Payment method">
+        <button class="payMethod selected" id="payCash">💵 Cash</button>
+        <button class="payMethod" id="payUpi">📱 UPI</button>
         <button class="promo" id="promoBtn">🏷 Promo</button>
       </div>
       <button class="bookBtn" id="bookBtn">Book Mini</button>
@@ -75,6 +76,11 @@
         <button id="callBtn">☎ Call</button><button id="msgBtn">💬 Message</button><button id="shareBtn">↗ Share trip</button>
       </div>
       <button class="bookBtn" id="arriveBtn">I’m at pickup point</button>
+      <div id="payBox" hidden>
+        <p class="note" id="payNote"></p>
+        <a class="bookBtn payLink" id="upiPayBtn" href="#" hidden>Pay via UPI app</a>
+        <button class="ghostBtn" id="paidBtn" hidden>I have paid</button>
+      </div>
       <button class="ghostBtn" id="newRideBtn" hidden>Book another ride</button>
       <button class="ghostBtn danger" id="cancelRide">Cancel ride</button>
     </div>
@@ -83,6 +89,6 @@
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.js"></script>
-<script src="script.js?v=3"></script>
+<script src="script.js?v=4"></script>
 </body>
 </html>
