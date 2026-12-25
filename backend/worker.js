@@ -43,6 +43,12 @@ async function ensureSchema(env) {
       payment TEXT DEFAULT 'Cash', status TEXT NOT NULL, driver_id TEXT,
       otp TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`),
   ]);
+  // Migrations for UPI payment flow (ignore if columns already exist)
+  for (const sql of [
+    "ALTER TABLE drivers ADD COLUMN upi_id TEXT DEFAULT ''",
+    "ALTER TABLE rides ADD COLUMN payment_status TEXT DEFAULT 'unpaid'",
+    "ALTER TABLE rides ADD COLUMN paid_at TEXT",
+  ]) { try { await env.DB.prepare(sql).run(); } catch {} }
   // Simulated fallback drivers (server-side matching simulation when no real driver is online)
   const sims = [
     ['sim_moto', 'Bikash Roy', 'moto', 'Honda Activa', 'AS 01 AB 2145', 4.88, 1820],
@@ -69,7 +75,7 @@ function haversineKm(a, b, c, d) {
 async function rideWithDriver(env, ride, hideOtp) {
   let driver = null;
   if (ride.driver_id) {
-    driver = await env.DB.prepare('SELECT id,name,vehicle_type,vehicle,plate,rating,trips,lat,lng,online,simulated FROM drivers WHERE id=?')
+    driver = await env.DB.prepare('SELECT id,name,vehicle_type,vehicle,plate,rating,trips,lat,lng,online,simulated,upi_id FROM drivers WHERE id=?')
       .bind(ride.driver_id).first();
   }
   const out = { ...ride, driver };
@@ -116,7 +122,7 @@ export default {
       // ---- Drivers ----
       if (path === '/api/drivers' && request.method === 'GET') {
         const rows = await env.DB.prepare(
-          'SELECT id,name,vehicle_type,vehicle,plate,rating,trips,lat,lng,online,simulated,updated_at FROM drivers ORDER BY simulated, name'
+          'SELECT id,name,vehicle_type,vehicle,plate,rating,trips,lat,lng,online,simulated,upi_id,updated_at FROM drivers ORDER BY simulated, name'
         ).all();
         return json({ drivers: rows.results });
       }
@@ -126,13 +132,13 @@ export default {
         const name = clean(b.name, 60), type = clean(b.vehicleType, 20).toLowerCase();
         if (!name || !RATES[type]) return json({ error: 'name and valid vehicleType required' }, 400);
         await env.DB.prepare(
-          `INSERT INTO drivers (id,name,vehicle_type,vehicle,plate,lat,lng,online,simulated,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,0,?)
+          `INSERT INTO drivers (id,name,vehicle_type,vehicle,plate,lat,lng,online,simulated,upi_id,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,0,?,?)
            ON CONFLICT(id) DO UPDATE SET name=excluded.name, vehicle_type=excluded.vehicle_type,
              vehicle=excluded.vehicle, plate=excluded.plate, lat=excluded.lat, lng=excluded.lng,
-             online=excluded.online, updated_at=excluded.updated_at`
+             online=excluded.online, upi_id=excluded.upi_id, updated_at=excluded.updated_at`
         ).bind(did, name, type, clean(b.vehicle, 60), clean(b.plate, 20).toUpperCase(),
-               num(b.lat), num(b.lng), b.online ? 1 : 0, now()).run();
+               num(b.lat), num(b.lng), b.online ? 1 : 0, clean(b.upiId, 80), now()).run();
         const d = await env.DB.prepare('SELECT * FROM drivers WHERE id=?').bind(did).first();
         return json({ driver: d }, 201);
       }
@@ -206,6 +212,18 @@ export default {
         const b = await request.json();
         const ride = await env.DB.prepare('SELECT * FROM rides WHERE id=?').bind(rideMatch[1]).first();
         if (!ride) return json({ error: 'ride not found' }, 404);
+        // UPI/cash payment status flow: unpaid -> paid_reported (rider) -> paid_confirmed (driver)
+        if (b.paymentStatus) {
+          const ps = clean(b.paymentStatus, 30);
+          const allowed = { unpaid: ['paid_reported','paid_confirmed'], paid_reported: ['paid_confirmed'], paid_confirmed: [] };
+          if (!allowed[ride.payment_status || 'unpaid']?.includes(ps)) {
+            return json({ error: `cannot go payment ${ride.payment_status} -> ${ps}` }, 409);
+          }
+          await env.DB.prepare('UPDATE rides SET payment_status=?, paid_at=?, updated_at=? WHERE id=?')
+            .bind(ps, now(), now(), ride.id).run();
+          const upd = await env.DB.prepare('SELECT * FROM rides WHERE id=?').bind(ride.id).first();
+          return json({ ride: await rideWithDriver(env, upd, b.role === 'driver') });
+        }
         const next = clean(b.status, 20);
         if (!TRANSITIONS[ride.status]?.includes(next)) {
           return json({ error: `cannot go ${ride.status} -> ${next}` }, 409);
