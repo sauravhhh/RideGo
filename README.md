@@ -57,3 +57,20 @@ Uber-style riding website with real backend, rider page and driver page.
   site data loses driver identity), UPI confirmation still driver-reported (no gateway),
   simulated demo driver still assigns after 10s if no real driver (labelled in UI),
   free OSM/Nominatim/OSRM fair-use limits, no call/chat, no admin panel/refunds/insurance.
+
+## Driver verification + Admin portal v3 (2026-12-25)
+- Driver page: upload own photo, driving licence photo, vehicle document/RC photo
+  + licence number. Images are compressed in browser (max 900px JPEG) and stored
+  in D1 `driver_documents`. Status: pending -> pending_review -> approved/rejected.
+- Admin portal: https://sauravhhh.com/RideGo/admin/ — first visit creates the admin
+  password (set it immediately; only salted hash stored, 12h session token).
+  Admin sees pending/approved/rejected drivers, views all 3 document photos,
+  approves or rejects with a note/reason.
+- Gate: a real driver cannot go online or accept a ride until approved
+  (enforced server-side in profile save, online PATCH and ride accept;
+  public driver list shows approved online drivers only). Simulated demo
+  drivers are pre-approved. Re-submitting documents resets to pending_review
+  and forces the driver offline.
+- Limits: documents stored as base64 in D1 (fine for demo/small scale; use R2/S3
+  + signed URLs at scale), no OCR/face-match/government licence check — admin
+  manually checks photos. Admin password recovery is manual DB reset.
