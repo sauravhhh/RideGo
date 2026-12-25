@@ -28,3 +28,14 @@ Uber-style riding website with real backend, rider page and driver page.
   own/self-hosted or paid map services.
 - Simulated drivers are labelled `simulated` in the database; real drivers register
   from the driver page.
+
+## Fare, GPS and UPI
+- Fare = base + per-km × real OSRM route distance, recalculated server-side
+  (Moto ₹25+₹9/km, Auto ₹35+₹13/km, Mini ₹50+₹16/km, Sedan ₹70+₹22/km, XL ₹100+₹30/km).
+  If OSRM is unreachable, straight-line distance ×1.3 is shown as approx.
+- GPS: rider "Use my current GPS location" sets pickup; driver location saved to backend.
+- UPI: rider chooses Cash/UPI before booking. Driver saves UPI ID in driver portal.
+  After trip completion rider gets a `upi://pay` deep link to the driver's UPI ID with
+  exact fare, taps "I have paid" (payment_status=paid_reported), driver confirms
+  received in Recent payments (paid_confirmed). No payment gateway verification —
+  confirmation is driver-reported.
