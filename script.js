@@ -118,7 +118,9 @@ document.querySelectorAll('.chips button').forEach(b=>b.onclick=async()=>{
   searchField='drop';$('drop').value=b.dataset.place;searchPlaces(b.dataset.place);
 });
 $('scheduleBtn').onclick=()=>toast('Booking for now');
-$('payBtn').onclick=()=>{payment=payment==='Cash'?'UPI':'Cash';$('payName').textContent=payment;toast('Payment: '+payment);};
+function setPayment(v){payment=v;$('payCash').classList.toggle('selected',v==='Cash');$('payUpi').classList.toggle('selected',v==='UPI');toast('Payment: '+v);}
+$('payCash').onclick=()=>setPayment('Cash');
+$('payUpi').onclick=()=>setPayment('UPI');
 $('promoBtn').onclick=()=>toast('No promo applied');
 
 // ---------- Real backend booking ----------
@@ -132,6 +134,7 @@ async function api(path,opts={}){
 $('bookBtn').onclick=async()=>{
   if(!pickupPt||!dropPt){toast('Search and select pickup and drop first');return;}
   if(!routeInfo){toast('Wait for route');return;}
+  $('bookBtn').disabled=true;$('bookBtn').textContent='Booking…';
   show('findingView');
   $('findingText').textContent=`${RATES[selected].name} · ₹${fareFor(selected)} · ${payment} · sending to drivers`;
   try{
@@ -142,6 +145,7 @@ $('bookBtn').onclick=async()=>{
     currentRide=ride; localStorage.setItem('ridego_ride',ride.id);
     pollRide();
   }catch(e){show('bookView');toast('Booking failed: '+e.message);}
+  $('bookBtn').disabled=false;renderRides();
 };
 function renderRide(ride){
   currentRide=ride;
@@ -165,7 +169,27 @@ function renderRide(ride){
     if(!driverMarker) driverMarker=L.marker([d.lat,d.lng]).addTo(map).bindPopup('Driver');
     else driverMarker.setLatLng([d.lat,d.lng]);
   }
-  if(ride.status==='completed') clearInterval(pollTimer);
+  // UPI / cash payment flow after completion
+  const payBox=$('payBox');
+  if(ride.status==='completed'){
+    payBox.hidden=false;
+    const ps=ride.payment_status||'unpaid';
+    if(ps==='paid_confirmed'){$('payNote').textContent='Payment confirmed by driver ✓';$('upiPayBtn').hidden=true;$('paidBtn').hidden=true;}
+    else if(ps==='paid_reported'){$('payNote').textContent='Payment reported. Waiting for driver to confirm.';$('upiPayBtn').hidden=true;$('paidBtn').hidden=true;}
+    else if(ride.payment==='UPI'&&d.upi_id){
+      $('payNote').textContent=`Pay ₹${ride.fare} to driver UPI: ${d.upi_id}`;
+      const upi=`upi://pay?pa=${encodeURIComponent(d.upi_id)}&pn=${encodeURIComponent(d.name||'RideGo Driver')}&am=${ride.fare}&cu=INR&tn=${encodeURIComponent('RideGo '+ride.id)}`;
+      $('upiPayBtn').href=upi;$('upiPayBtn').textContent=`Pay ₹${ride.fare} via UPI app`;$('upiPayBtn').hidden=false;$('paidBtn').hidden=false;
+    }else if(ride.payment==='UPI'){
+      $('payNote').textContent=`Driver has no UPI ID saved. Pay ₹${ride.fare} in cash, then tap I have paid.`;
+      $('upiPayBtn').hidden=true;$('paidBtn').hidden=false;
+    }else{
+      $('payNote').textContent=`Pay ₹${ride.fare} cash to driver, then tap I have paid.`;
+      $('upiPayBtn').hidden=true;$('paidBtn').hidden=false;
+    }
+    if(ps!=='paid_confirmed') pollTimer=pollTimer||setInterval(async()=>{try{const {ride:r}=await api('/api/rides/'+currentRide.id);renderRide(r);}catch{}},3000);
+  }else payBox.hidden=true;
+  if(ride.status==='completed'&&(ride.payment_status==='paid_confirmed')) clearInterval(pollTimer);
 }
 async function pollRide(){
   clearInterval(pollTimer);
@@ -189,6 +213,12 @@ $('callBtn').onclick=()=>toast('Call is not connected in demo');
 $('msgBtn').onclick=()=>toast('Message is not connected in demo');
 $('shareBtn').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Trip link copied');}catch{toast(location.href);}};
 
+$('paidBtn').onclick=async()=>{
+  if(!currentRide)return;
+  try{const {ride}=await api('/api/rides/'+currentRide.id,{method:'PATCH',body:JSON.stringify({paymentStatus:'paid_reported'})});
+    renderRide(ride);toast('Payment reported to driver');}
+  catch(e){toast(e.message);}
+};
 // Restore active ride + default Guwahati pickup/drop so route shows immediately
 (async()=>{
   await setPoint('pickup',{lat:26.1445,lng:91.7362},false,'Christian Basti, Guwahati');
